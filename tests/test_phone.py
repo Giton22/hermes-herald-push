@@ -572,6 +572,39 @@ def test_a_call_returns_how_it_ended_with_what_to_do_next(tmp_path, ctx, status)
         assert "another way" in out["note"] or "message" in out["note"]
 
 
+@pytest.mark.parametrize("profile, session", [
+    ("assistant", "bot-chat"), ("default", "regular-chat"), ("assistant", ""), (None, "legacy"),
+])
+def test_a_call_preserves_its_turn_profile_in_the_pending_request(tmp_path, ctx, monkeypatch, profile, session):
+    handle, phones = handler_for(tmp_path)
+    phone.register_tools(ctx, phones)
+    home = tmp_path / "profile-home"
+    constants = types.SimpleNamespace(
+        get_hermes_home=lambda: home,
+        profile_name_for_home={home: profile}.get,
+    )
+    monkeypatch.setitem(sys.modules, "hermes_constants", constants)
+    phones.report(PHONE, KEY, "Pixel", [phone.CALL_TOOL], push_id=OTHER)
+    requests = []
+
+    def wake(_push_id, request):
+        pending = json.loads(handle("phone pending " + json.dumps({"device_id": PHONE, "key": KEY})))
+        requests.extend(pending["requests"])
+        phones.answer(PHONE, request["id"], {"status": "answered"}, None)
+
+    phones.wake = wake
+    args = {"reason": "Check-in closes", "profile": "not_the_caller"}
+    result = json.loads(ctx.tools[phone.CALL_TOOL][0](args, session_id=session))
+    assert result["status"] == "answered"
+    pending = requests[0]
+    assert pending["session"] == session
+    assert pending["args"] == {"reason": "Check-in closes"}
+    if profile is None:
+        assert "profile" not in pending
+    else:
+        assert pending["profile"] == profile
+
+
 def test_a_call_without_a_reason_doesnt_ring(tmp_path, ctx):
     phones = Phones(Store(tmp_path))
     phone.register_tools(ctx, phones)

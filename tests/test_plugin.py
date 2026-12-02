@@ -278,6 +278,7 @@ def test_a_ring_carries_the_call_and_fits_one_push(tmp_path):
     device = Device.parse(data)
     _, _, sig = store.identity()
     request = {"id": "f" * 32, "tool": "phone_call_me", "session": "20261018_abc", "expires": 1_800_000_075,
+               "profile": "a" * 64,
                "args": {"reason": "日本" * 150, "details": "😀" * 2000}}
     message = plugin.wake_message(request)
     assert message["type"] == "phone_call" and message["request_id"] == "f" * 32
@@ -289,6 +290,9 @@ def test_a_ring_carries_the_call_and_fits_one_push(tmp_path):
     opened = json.loads(crypto.open_envelope(crypto.Envelope.from_json(body), device.push_topic, crypto.G2P, enc,
                                              crypto.decode_public(store.public_identity()["sig_pub"])))
     assert opened["reason"].startswith("日本") and opened["details"].endswith("…")
+    assert opened["profile"] == "a" * 64
+    legacy = plugin.wake_message({key: value for key, value in request.items() if key != "profile"})
+    assert "profile" not in legacy
     # JSON escaping doubles quotes and backslashes past the byte caps: the details give way, then the reason.
     escaped = plugin.wake_message(dict(request, args={"reason": '"' * 1000, "details": "\\" * 3000}))
     body = push.envelope_for(device, escaped, sig)

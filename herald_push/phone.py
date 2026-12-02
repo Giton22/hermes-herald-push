@@ -500,6 +500,10 @@ class Phones:
         now = self.clock()
         request = {"id": request_id, "device_id": device_id, "tool": tool, "args": args if isinstance(args, dict) else {},
                    "session": str(session_id or ""), "created": int(now), "expires": int(now + timeout)}
+        if tool == CALL_TOOL:
+            profile = turn_profile()
+            if profile is not None:
+                request["profile"] = profile
         _write_private(self._path(request_id, "req"), request)
         # Read after writing: a remove that ran in between has either seen this request (and answers it) or
         # is seen here; either way the call doesn't wait out its timeout for a phone that's gone.
@@ -568,7 +572,10 @@ class Phones:
                 continue
             if self._path(str(request.get("id")), "res").exists():
                 continue
-            out.append({k: request.get(k) for k in ("id", "tool", "args", "session", "expires")})
+            pending = {k: request.get(k) for k in ("id", "tool", "args", "session", "expires")}
+            if pending["tool"] == CALL_TOOL and "profile" in request:
+                pending["profile"] = request["profile"]
+            out.append(pending)
         return sorted(out, key=lambda r: r["expires"])
 
     def answer(self, device_id: str, request_id: str, result: object, error: Optional[str]) -> bool:
@@ -655,6 +662,15 @@ def turn_connection() -> str:
         return str(get_session_env("HERMES_UI_SESSION_ID", "") or "")
     except Exception:
         return ""
+
+
+def turn_profile() -> Optional[str]:
+    """The profile owning this invocation, including cron, or None when Hermes cannot identify it."""
+    try:
+        from hermes_constants import get_hermes_home, profile_name_for_home
+    except ImportError:
+        return None
+    return profile_name_for_home(get_hermes_home())
 
 
 class _Watch(threading.Thread):
