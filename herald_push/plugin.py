@@ -29,7 +29,7 @@ def wake_message(request: dict) -> dict:
     args = request.get("args") or {}
     details = args.get("details")
     return push.message(
-        "phone_call", request_id=request["id"], session=request.get("session") or None,
+        "phone_call", request_id=request["id"], session=request.get("session") or None, profile=request.get("profile"),
         expires=request.get("expires"), reason=push.clip_bytes(str(args.get("reason") or ""), MAX_REASON_BYTES),
         details=push.clip_bytes(details, MAX_DETAILS_BYTES) if isinstance(details, str) else None)
 
