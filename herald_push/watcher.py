@@ -109,6 +109,18 @@ def bot_chat_tip(home: Path) -> Optional[str]:
     if not db_path.is_file():
         return None
     try:
+        from persistence_assembly import open_persistence_reader
+    except ImportError:
+        return _bot_chat_tip_session_db(db_path)
+    # The storage interface: hermes_state.SessionDB's stand-in no longer carries the title or tip lookups.
+    with open_persistence_reader(db_path) as store:
+        record = store.sessions.get_by_title(BOT_CHAT_TITLE)
+        return str(store.lineage.tip(record.session_id)) if record else None
+
+
+def _bot_chat_tip_session_db(db_path: Path) -> Optional[str]:
+    """The same lookup on a gateway from before the storage interface."""
+    try:
         from hermes_state import SessionDB
     except ImportError:
         return None
