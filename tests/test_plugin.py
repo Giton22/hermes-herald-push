@@ -303,3 +303,56 @@ def test_a_ring_carries_the_call_and_fits_one_push(tmp_path):
     # Any other tool is only a nudge: the call is fetched over the socket.
     other = plugin.wake_message({"id": "e" * 32, "tool": "phone_location", "args": {"fresh": True}})
     assert other["type"] == "phone_request" and "args" not in other and "reason" not in other
+
+
+def test_bot_chat_tip_reads_through_the_storage_interface(tmp_path, monkeypatch):
+    import types
+    from contextlib import contextmanager
+
+    (tmp_path / "state.db").write_bytes(b"")
+    opened = []
+
+    class Sessions:
+        def get_by_title(self, title):
+            return types.SimpleNamespace(session_id="root") if title == watcher.BOT_CHAT_TITLE else None
+
+    class Lineage:
+        def tip(self, session_id):
+            return {"root": "continued"}[session_id]
+
+    @contextmanager
+    def open_persistence_reader(target):
+        opened.append(target)
+        yield types.SimpleNamespace(sessions=Sessions(), lineage=Lineage())
+
+    monkeypatch.setitem(sys.modules, "persistence_assembly",
+                        types.SimpleNamespace(open_persistence_reader=open_persistence_reader))
+    monkeypatch.delitem(sys.modules, "hermes_state", raising=False)
+    assert watcher.bot_chat_tip(tmp_path) == "continued"
+    assert opened == [tmp_path / "state.db"]
+
+    Sessions.get_by_title = lambda self, title: None
+    assert watcher.bot_chat_tip(tmp_path) is None
+
+
+def test_bot_chat_tip_falls_back_to_session_db_before_the_storage_interface(tmp_path, monkeypatch):
+    import types
+
+    (tmp_path / "state.db").write_bytes(b"")
+
+    class SessionDB:
+        def __init__(self, db_path, read_only):
+            assert read_only
+
+        def get_session_by_title(self, title):
+            return {"id": "root"}
+
+        def get_compression_tip(self, session_id):
+            return "continued"
+
+        def close(self):
+            pass
+
+    monkeypatch.setitem(sys.modules, "persistence_assembly", None)  # import raises ImportError
+    monkeypatch.setitem(sys.modules, "hermes_state", types.SimpleNamespace(SessionDB=SessionDB))
+    assert watcher.bot_chat_tip(tmp_path) == "continued"
