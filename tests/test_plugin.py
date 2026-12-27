@@ -201,6 +201,36 @@ def test_watcher_pushes_only_new_final_replies(tmp_path, monkeypatch):
     assert w2.poll() == 1 and sent[-1][1]["text"] == "after restart"
 
 
+def test_reply_row_is_inside_each_sealed_message(tmp_path, monkeypatch):
+    root = tmp_path / "hermes"
+    _make_db(root, [])
+    monkeypatch.setattr(watcher, "bot_chat_tip", lambda home: "s1")
+    store = Store(tmp_path / "data")
+    data, enc = phone()
+    device = Device.parse(data)
+    store.upsert(device)
+    key = crypto.decode_public(store.public_identity()["sig_pub"])
+    opened = []
+
+    def capture(device, payload, sig, client):
+        body = push.envelope_for(device, payload, sig)
+        assert "reply_row_id" not in body and len(body) <= push.MAX_BODY
+        plain = crypto.open_envelope(crypto.Envelope.from_json(body), device.push_topic, crypto.G2P, enc, key)
+        opened.append(json.loads(plain))
+        return True
+
+    monkeypatch.setattr(push, "publish", capture)
+    w = watcher.Watcher(root, store, now=lambda: 100)
+    w.poll()
+    _add(root, ("s1", "assistant", "a" * 5000, None, 1, None, 100),
+         ("s1", "assistant", "NO_REPLY", None, 1, None, 100),
+         ("s1", "assistant", "again", None, 1, None, 100),
+         ("s1", "user", "later", None, 1, None, 100))
+    assert w.poll() == 2
+    assert [(m["session"], m["reply_row_id"]) for m in opened] == [("s1", 1), ("s1", 3)]
+    assert opened[0]["text"].endswith("…")
+
+
 def test_watcher_skips_stale_replies(tmp_path, monkeypatch):
     now = 1_800_000_000.0
     root = tmp_path / "hermes"

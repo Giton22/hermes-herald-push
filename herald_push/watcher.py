@@ -308,11 +308,12 @@ class Watcher:
             _, sig = self.store.identity()[1:]
             label = bot_label(home, profile)
             pushed = self._pushed.setdefault(profile, {})
-            for _msg_id, _ts, text in fresh:
+            for msg_id, _ts, text in fresh:
                 pushed[text] = self.now()
                 if len(pushed) > 16:
                     del pushed[next(iter(pushed))]
-                payload = push.message("bot_message", bot=profile, label=label, session=tip, text=push.clip(text))
+                payload = push.message("bot_message", bot=profile, label=label, session=tip,
+                                       text=push.clip(text), reply_row_id=msg_id)
                 for device in devices:
                     if push.publish(device, payload, sig, client):
                         sent += 1
